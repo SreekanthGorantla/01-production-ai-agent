@@ -23,6 +23,13 @@ resource "aws_iam_role_policy" "ai_agent_policy" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid      = "BedrockNovaMicroOnly"
+        Effect   = "Allow"
+        Action   = ["bedrock:InvokeModel"]
+        Resource = "arn:aws:bedrock:${var.aws_region}::foundation-model/amazon.nova-micro-v1:0"
+      },
+      {
+        Sid      = "CloudWatchAuditAndTokenAlerts"
         Effect   = "Allow"
         Action   = ["cloudwatch:PutMetricData", "logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "*"
