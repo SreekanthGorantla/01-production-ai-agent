@@ -17,3 +17,7 @@ output "acm_certificate_arn" {
 output "ecr_repository_url" {
   value = aws_ecr_repository.ai_agent.repository_url
 }
+
+output "sns_topic_arn" {
+  value = aws_sns_topic.agent_alerts.arn
+}
