@@ -13,3 +13,9 @@ variable "domain_name" {
   description = "Root domain hosted in Route 53 (e.g., example.com)"
   default     = "sreeaws.shop"
 }
+
+variable "alert_email" {
+  type        = string
+  description = "Email address for 80% token budget and Jenkins pipeline alerts"
+  default     = "kanthisri1985@gmail.com"
+}
