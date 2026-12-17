@@ -126,27 +126,27 @@ pipeline {
                 sh '''
                     POD=$(kubectl get pods -n ai-agent -l app=ai-agent -o jsonpath='{.items[0].metadata.name}')
                     kubectl exec -n ai-agent ${POD} -- python -c "
-import urllib.request, sys
+                    import urllib.request, sys
 
-# 1. Verify agent health endpoint responds
-assert urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200
-print('PASS: /health endpoint is healthy')
+                    # 1. Verify agent health endpoint responds
+                    assert urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200
+                    print('PASS: /health endpoint is healthy')
 
-# 2. Verify EC2 Metadata Service (169.254.169.254) is BLOCKED
-try:
-    urllib.request.urlopen('http://169.254.169.254/latest/meta-data/', timeout=2)
-    sys.exit('FAIL: IMDS was reachable!')
-except Exception:
-    print('PASS: EC2 IMDS (169.254.169.254) is blocked by NetworkPolicy')
+                    # 2. Verify EC2 Metadata Service (169.254.169.254) is BLOCKED
+                    try:
+                        urllib.request.urlopen('http://169.254.169.254/latest/meta-data/', timeout=2)
+                        sys.exit('FAIL: IMDS was reachable!')
+                    except Exception:
+                        print('PASS: EC2 IMDS (169.254.169.254) is blocked by NetworkPolicy')
 
-# 3. Verify private VPC subnet (10.0.1.1) is BLOCKED
-try:
-    urllib.request.urlopen('https://10.0.1.1', timeout=2)
-    sys.exit('FAIL: Private subnet was reachable!')
-except Exception:
-    print('PASS: Private subnet egress (10.0.0.0/8) is blocked by NetworkPolicy')
-"
-                '''
+                    # 3. Verify private VPC subnet (10.0.1.1) is BLOCKED
+                    try:
+                        urllib.request.urlopen('https://10.0.1.1', timeout=2)
+                        sys.exit('FAIL: Private subnet was reachable!')
+                    except Exception:
+                        print('PASS: Private subnet egress (10.0.0.0/8) is blocked by NetworkPolicy')
+                    "
+                 '''
             }
         }
 
@@ -163,20 +163,14 @@ except Exception:
     post {
         always {
             sh 'docker rmi -f ${IMAGE_LOCAL} || true'
-            script {
-                def status = currentBuild.currentResult
-                if (status == 'FAILURE' || params.PIPELINE_ACTION != 'ci-plan') {
-                    sh """
-                        SNS_ARN=\$(terraform -chdir=terraform output -raw sns_topic_arn 2>/dev/null || true)
-                        if [ -n "\$SNS_ARN" ]; then
-                            aws sns publish --region ${AWS_REGION} \
-                                --topic-arn "\$SNS_ARN" \
-                                --subject "[Jenkins ${status}] 01-production-ai-agent #${BUILD_NUMBER}" \
-                                --message "Action: ${params.PIPELINE_ACTION} | Status: ${status} | Build URL: ${BUILD_URL}" || true
-                        fi
-                    """
-                }
-            }
+            mail(
+                to: "${env.ALERT_EMAIL}",
+                subject: "[Jenkins ${currentBuild.currentResult}] 01-production-ai-agent #${env.BUILD_NUMBER}",
+                body: """Pipeline finished with status: ${currentBuild.currentResult}
+                    Action: ${params.PIPELINE_ACTION}
+                    Console Output: ${env.BUILD_URL}console
+                """
+            )
         }
     }
 }
