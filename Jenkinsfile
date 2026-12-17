@@ -1,28 +1,52 @@
 pipeline {
     agent any
 
-    stages {
-        stage('Verify DevOps Toolchain') {
-            steps {
-                sh '''
-                    echo "=== Verifying AWS & DevOps Tools ==="
-                    git --version
-                    aws --version
-                    aws sts get-caller-identity
-                    terraform -version
-                    docker --version
-                    kubectl version --client
-                '''
-            }
-        }
+    parameters {
+        choice(
+            name: 'TF_ACTION',
+            choices: ['plan', 'apply', 'destroy'],
+            description: 'plan = dry-run (default on push), apply = provision AWS infra, destroy = tear down to save cost'
+        )
     }
 
-    post {
-        success {
-            echo "Toolchain verification passed. Ready for Project 1 Terraform & EKS!"
+    stages {
+        stage('Terraform Init & Validate') {
+            steps {
+                dir('terraform') {
+                    sh '''
+                        terraform init -input=false
+                        terraform fmt -check || true
+                        terraform validate
+                    '''
+                }
+            }
         }
-        failure {
-            echo "Toolchain verification failed. Check the EC2 User Data installation logs."
+
+        stage('Terraform Plan') {
+            when { expression { params.TF_ACTION == 'plan' } }
+            steps {
+                dir('terraform') {
+                    sh 'terraform plan -input=false'
+                }
+            }
+        }
+
+        stage('Terraform Apply') {
+            when { expression { params.TF_ACTION == 'apply' } }
+            steps {
+                dir('terraform') {
+                    sh 'terraform apply -auto-approve -input=false'
+                }
+            }
+        }
+
+        stage('Terraform Destroy') {
+            when { expression { params.TF_ACTION == 'destroy' } }
+            steps {
+                dir('terraform') {
+                    sh 'terraform destroy -auto-approve -input=false'
+                }
+            }
         }
     }
 }
