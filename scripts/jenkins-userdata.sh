@@ -1,10 +1,10 @@
 #!/bin/bash
 set -e
 apt-get update -y
-apt-get install -y fontconfig openjdk-17-jre curl unzip gnupg software-properties-common
+apt-get install -y fontconfig openjdk-21-jre curl unzip gnupg software-properties-common
 
 # 1. Install Jenkins
-wget -O /usr/share/keyrings/jenkins-keyring.asc https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key
+wget -O /usr/share/keyrings/jenkins-keyring.asc https://pkg.jenkins.io/debian-stable/jenkins.io-2026.key
 echo "deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/" > /etc/apt/sources.list.d/jenkins.list
 apt-get update -y && apt-get install -y jenkins
 
