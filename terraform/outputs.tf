@@ -13,3 +13,7 @@ output "ai_agent_pod_identity_role_arn" {
 output "acm_certificate_arn" {
   value = aws_acm_certificate.agent_cert.arn
 }
+
+output "ecr_repository_url" {
+  value = aws_ecr_repository.ai_agent.repository_url
+}
