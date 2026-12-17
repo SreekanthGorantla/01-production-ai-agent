@@ -1,0 +1,15 @@
+output "vpc_id" {
+  value = module.vpc.vpc_id
+}
+
+output "eks_cluster_name" {
+  value = module.eks.cluster_name
+}
+
+output "ai_agent_pod_identity_role_arn" {
+  value = aws_iam_role.ai_agent_role.arn
+}
+
+output "acm_certificate_arn" {
+  value = aws_acm_certificate.agent_cert.arn
+}
