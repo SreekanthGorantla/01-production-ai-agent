@@ -93,7 +93,9 @@ The purpose of this project is to solve all five risks using **defense-in-depth*
 |                                               |   Amazon SNS Topic -> Receiver Gmail     |        |
 |                                               +------------------------------------------+        |
 +---------------------------------------------------------------------------------------------------+
+
 ---
+
 Defense-in-Depth Security Layers:
 ---------------------------------
 Layer	    Control Implemented	                        Enforcement Mechanism
@@ -121,7 +123,6 @@ Application	Prompt-injection regex filter,              app/security.py + pytest
 Governance	Human-in-the-loop                           Jenkins input stage + Gmail SMTP
             deployment gate + build status alerts	
 ----------  ------------------------------------     -----------------------------------------------------
-
 
 
 ---
@@ -389,6 +390,8 @@ PASS: Private subnet egress (10.0.0.0/8) is blocked by NetworkPolicy
 ======================================================
 Type: MANUAL | When: After apply-and-deploy succeeds | Where: SSH into your Jenkins EC2 Instance (uses Jenkins-DevOps-Role, which holds AmazonEKSClusterAdminPolicy)
 
+---
+
 1. Connect kubectl to EKS and grab a running pod:
 + ------------------------------commands----------------------------------------------------- +
 aws eks update-kubeconfig --region us-east-1 --name ai-agent-eks
@@ -438,7 +441,7 @@ kubectl exec -n ai-agent "$POD" -- python -c "import urllib.request; print(urlli
 
 ---
 
-Phase 7: Clean Teardown & Cost Control
+## Phase 7: Clean Teardown & Cost Control
 Type: MANUAL | When: Immediately after finishing live testing | Where: Jenkins UI & AWS CloudShell
 
 1. Destroy EKS & VPC Resources (Where: Jenkins UI):
