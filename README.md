@@ -121,7 +121,11 @@ Application	Prompt-injection regex filter,              app/security.py + pytest
 Governance	Human-in-the-loop                           Jenkins input stage + Gmail SMTP
             deployment gate + build status alerts	
 ----------  ------------------------------------     -----------------------------------------------------
+
+
+
 ---
+
 ## 5. Repository Structure
 
 01-production-ai-agent/
@@ -150,6 +154,9 @@ Governance	Human-in-the-loop                           Jenkins input stage + Gma
     └── outputs.tf                   # Dynamic outputs consumed by Jenkins (ECR URL, Cluster Name, SNS ARN)
 
 +---------------------------------------------------------------------------------------------------+
+
+---
+
 ## 6. Prerequisites
 
 Before starting, ensure you have:
@@ -167,15 +174,21 @@ Gmail #2 (Receiver): Receives Jenkins alerts and AWS SNS 80% token alerts.
 Registered Domain in Route 53 (optional—only required if keeping terraform/acm-route53.tf; otherwise remove that file).
 +---------------------------------------------------------------------------------------------------+
 
+---
+
 ## 7. Complete Step-by-Step Guide (Manual & Automated Steps)
 
 Every step below explicitly labels whether it is MANUAL or AUTOMATED, WHEN to run it, and WHERE to run it.
 
 # Phase 1: One-Time AWS Bootstrap Setup
+
 Type: MANUAL | When: Once, before your first pipeline run | Where: AWS CloudShell & AWS Console (us-east-1)
 
 # 1.1 Create the Terraform Remote State S3 Bucket
 Run in AWS CloudShell to create an encrypted, versioned S3 bucket for Terraform state (Terraform v1.10+ native S3 locking requires no DynamoDB table):
+
+---
+
 +-------------------------------------Commands------------------------------------------------------+
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 BUCKET_NAME="ai-agent-tfstate-${ACCOUNT_ID}-us-east-1"
@@ -185,7 +198,11 @@ aws s3api put-bucket-versioning --bucket "$BUCKET_NAME" --versioning-configurati
 aws s3api put-bucket-encryption --bucket "$BUCKET_NAME" \
   --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
 +---------------------------------------------------------------------------------------------------+
+
+---
+
 # 1.2 Create the IAM Role for the Jenkins Server
+
 In AWS Console → IAM → Roles → Create role:
 
 Trusted entity: AWS service → EC2.
@@ -193,17 +210,23 @@ Trusted entity: AWS service → EC2.
 Role name: Jenkins-DevOps-Role.
 
 Permissions: Attach AdministratorAccess (for lab/portfolio provisioning of VPC, EKS, IAM, ECR, Route 53, ACM, SNS, and CloudWatch).
---------------------------------
+
+---
+
 # 1.3 Verify Amazon Bedrock Quota
 In AWS Console (us-east-1) → Service Quotas → Amazon Bedrock:
 
 Search for Nova Micro and check Model invocation max tokens per day for Amazon Nova Micro.
 
 If the Applied account-level quota value is 0 (common on new/Free Tier accounts), open a free AWS Support → Account and billing case asking AWS to restore default on-demand Bedrock token quotas in us-east-1.
---------------------------------
+
+---
 
 ## Phase 2: Provision & Configure the Jenkins CI/CD Server
+
 Type: MANUAL | When: Once, during initial setup | Where: AWS Console, SSH Terminal, Gmail, Jenkins UI, GitHub UI
+
+---
 
 # 2.1 Launch the Jenkins EC2 Instance
 In AWS Console → EC2 → Launch Instance:
@@ -216,8 +239,12 @@ IAM Instance Profile: Jenkins-DevOps-Role
 
 Security Group: Allow inbound TCP 22 (SSH from your IP) and TCP 8080 (Jenkins UI + GitHub Webhooks).
 
+---
+
 # 2.2 Install DevOps Toolchain on Jenkins EC2
 Where: SSH into your Jenkins EC2 (ssh -i <key.pem> ubuntu@<JENKINS_PUBLIC_IP>)
+
+---
 
 + ----------------------------------------commands-----------------------------------------------------+
 sudo apt-get update && sudo apt-get install -y fontconfig openjdk-21-jre docker.io unzip curl gnupg software-properties-common
@@ -247,6 +274,9 @@ sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl && rm kubect
 # Get initial Jenkins unlock password
 sudo cat /var/lib/jenkins/secrets/initialAdminPassword
 + -----------------------------------------------------------------------------------------------------+
+
+---
+
 ======================================================
 # 2.3 Configure Gmail SMTP (2-Account Setup)
 ======================================================
@@ -265,6 +295,9 @@ SMTP server: smtp.gmail.com | Port: 465 | Use SSL: Checked
 Use SMTP Authentication: Checked | User Name: <your-sender@gmail.com> | Password: <16-char-app-password>
 
 Click Test configuration using <your-receiver@gmail.com> and confirm the test email arrives, then click Save.
+
+---
+
 ======================================================
 # 2.4 Create Jenkins Pipeline Job & GitHub Webhook
 ======================================================
@@ -279,6 +312,9 @@ Where: GitHub Repo → Settings → Webhooks → Add webhook:
 Payload URL: http://<JENKINS_PUBLIC_IP>:8080/github-webhook/ (keep the trailing slash)
 
 Content type: application/json | Event: Just the push event → Add webhook.
+
+---
+
 ======================================================
 ## Phase 3: Customize Repository Variables
 ======================================================
@@ -291,6 +327,9 @@ terraform/backend.tf: Set bucket = "ai-agent-tfstate-<YOUR_AWS_ACCOUNT_ID>-us-ea
 terraform/variables.tf: Set alert_email = "<your-receiver@gmail.com>" and domain_name = "<your-domain>".
 
 Jenkinsfile: Set ALERT_EMAIL = '<your-receiver@gmail.com>' inside the environment block.
+
+---
+
 ======================================================
 ## Phase 4: Automated Security CI Dry-Run ($0 AWS Cost)
 ======================================================
@@ -305,6 +344,8 @@ Commit and push your code to GitHub. The webhook automatically runs PIPELINE_ACT
 # Stage 3 (Terraform Init, Validate & Plan): Validates HCL syntax and outputs the 67-resource execution plan without creating any billable AWS resources.
 
 Post Action: Cleans up local Docker images and emails the build result to Gmail #2.
+
+---
 
 ======================================================
 ## Phase 5: Full Deployment with Manual Approval Gate
@@ -326,9 +367,13 @@ When: During Stage 5 (Terraform Apply, ~12–15 minutes).
 Where: Check your Receiver Gmail for AWS Notification - Subscription Confirmation and click Confirm subscription so runtime 80% token alerts can be delivered.
 
 Automated Deploy & Smoke Test:
------------
+
+---
+
 # Stage 6: Logs into ECR, pushes the scanned image (build-<N>), updates kubeconfig, and applies k8s/00-namespace-rbac.yaml, k8s/01-network-policy.yaml, and k8s/02-deployment-service.yaml.
------------
+
+---
+
 # Stage 7: Runs a live Python smoke test inside the running EKS pod verifying:
 
 PASS: /health endpoint is healthy
@@ -336,6 +381,9 @@ PASS: /health endpoint is healthy
 PASS: EC2 IMDS (169.254.169.254) is blocked by NetworkPolicy
 
 PASS: Private subnet egress (10.0.0.0/8) is blocked by NetworkPolicy
+
+---
+
 ======================================================
 ## Phase 6: Live Verification & Security Testing
 ======================================================
@@ -347,6 +395,8 @@ aws eks update-kubeconfig --region us-east-1 --name ai-agent-eks
 POD=$(kubectl get pods -n ai-agent -l app=ai-agent -o jsonpath='{.items[0].metadata.name}')
 echo "$POD"
 + -------------------------------------------------------------------------------------------- +
+
+---
 
 2. Test 1 — Live Amazon Bedrock Query + Allowlisted Tool (Zero API Keys via Pod Identity):
 + ------------------------------commands------------------------------------------------------ +
@@ -362,7 +412,9 @@ print(urllib.request.urlopen(req).read().decode())
 "
 + -------------------------------------------------------------------------------------------- +
 Expected: HTTP 200 with a response from Amazon Nova Micro and updated token_budget metrics.
-----
+
+---
+
 3. Test 2 — Live Prompt Injection & Private IP Guardrail (HTTP 400):
 + ------------------------------commands------------------------------------------------------ +
 kubectl exec -n ai-agent "$POD" -- python -c "
@@ -377,10 +429,14 @@ except urllib.error.HTTPError as e:
 + --------------------------------------------------------------------------------------------- +
 Expected: 400 {"detail":"Request blocked by security policy (malpractice or restricted target detected)."}
 
+---
+
 4. Test 3 — Inspect Live Token Utilization:
 + ------------------------------commands------------------------------------------------------ +
 kubectl exec -n ai-agent "$POD" -- python -c "import urllib.request; print(urllib.request.urlopen('[http://127.0.0.1:8000/metrics/tokens').read().decode](http://127.0.0.1:8000/metrics/tokens').read().decode)())"
 + --------------------------------------------------------------------------------------------- +
+
+---
 
 Phase 7: Clean Teardown & Cost Control
 Type: MANUAL | When: Immediately after finishing live testing | Where: Jenkins UI & AWS CloudShell
@@ -391,11 +447,15 @@ Go to 01-production-ai-agent → Build with Parameters → Select destroy → Cl
 
 Wait ~10–12 minutes until Console Output confirms Destroy complete! Resources: 67 destroyed. and you receive the [Jenkins SUCCESS] email.
 
+---
+
 2. Stop the Jenkins EC2 Server (Where: AWS CloudShell):
 + ------------------------------commands------------------------------------------------------ +
 ID=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=jenkins-devops-2027" "Name=instance-state-name,Values=running" --query "Reservations[].Instances[].InstanceId" --output text)
 aws ec2 stop-instances --instance-ids "$ID"
 + --------------------------------------------------------------------------------------------- +
+
+---
 
 3. Resuming Later (Where: AWS CloudShell):
 + ------------------------------commands------------------------------------------------------ +
@@ -404,6 +464,8 @@ aws ec2 start-instances --instance-ids "$ID" && aws ec2 wait instance-running --
 aws ec2 describe-instances --instance-ids "$ID" --query "Reservations[0].Instances[0].PublicIpAddress" --output text
 + --------------------------------------------------------------------------------------------- +
 Important: Because stopping/starting EC2 assigns a new Public IP (unless using an Elastic IP), update the IP in Jenkins → Manage Jenkins → System → Jenkins URL and in GitHub → Settings → Webhooks before pushing new commits.
+
+---
 
 ## 8. Troubleshooting & Real-World Gotchas
 ----------------------  -------------------------------------   --------------------------------------------
@@ -426,35 +488,4 @@ point to old IP          stop/start.                              System and upd
                                                                   Payload URL.
 ----------------------  -------------------------------------   --------------------------------------------
 
-
-
-
-# 🤖 Production AI Agent on EKS
-
-A hardened AI agent on **Amazon EKS (1.33)** backed by **Amazon Bedrock (`amazon.nova-micro-v1:0`)**:
-FastAPI with prompt-injection guardrails, Pydantic-validated tool allowlists, EKS Pod Identity
-(zero static API keys), eBPF `NetworkPolicy` blocking private subnets and EC2 IMDS, and a
-Jenkins CI/CD pipeline with a manual Gmail approval gate.
-
-## Structure
-
-```
-Jenkinsfile                      CI/CD pipeline: pytest, bandit, Trivy, Terraform, Gmail approval, EKS deploy, smoke test
-app/main.py                      FastAPI service (/health, /agent/query, /metrics/tokens) calling Bedrock Converse API
-app/security.py                  Prompt-injection filter, tool allowlist, 80% CloudWatch alert & 100% hard stop
-app/Dockerfile                   OS-patched python:3.12-slim container running as non-root UID 10001
-app/requirements.txt             Patched Python dependencies (fastapi>=0.135.0, starlette>=1.3.1, boto3, pydantic)
-tests/test_security.py           Offline pytest suite for injection, IMDS/VPC probing, tool allowlist, and token caps
-k8s/00-namespace-rbac.yaml       restricted Pod Security namespace, ai-agent-sa, read-only Role (pods/services only)
-k8s/01-network-policy.yaml       Default-deny; allows CoreDNS, Pod Identity Agent, external 443; drops IMDS & RFC1918
-k8s/02-deployment-service.yaml   2-replica non-root Deployment (readOnlyRootFilesystem, drop ALL caps) + Service
-terraform/backend.tf             Remote S3 state with native S3 locking (use_lockfile = true, no DynamoDB)
-terraform/vpc.tf                 2-AZ VPC (10.0.0.0/16), public/private subnets, single NAT Gateway
-terraform/eks.tf                 EKS 1.33 cluster, t3.medium managed node group, VPC CNI eBPF NetworkPolicy enabled
-terraform/pod-identity.tf        IAM role + EKS Pod Identity binding (ai-agent/ai-agent-sa -> Nova Micro + CloudWatch)
-terraform/ecr.tf                 Immutable private ECR repo with scan-on-push and 5-image lifecycle retention
-terraform/alerting.tf            Amazon SNS email topic + CloudWatch Metric Alarm at >= 80% token utilization
-terraform/acm-route53.tf         ACM TLS certificate with automated Route 53 DNS validation
-terraform/variables.tf           Region, cluster name, Route 53 domain, and SNS alert email
-terraform/outputs.tf             Dynamic outputs read by Jenkins (ECR URL, cluster name, SNS topic ARN)
-```
+---
