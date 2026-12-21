@@ -1,5 +1,8 @@
+import logging
 import os
+
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
@@ -9,6 +12,8 @@ from app.security import (
     check_input_guardrails,
     execute_allowed_tool,
 )
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Production AI Agent", version="1.0.0")
 budget = TokenBudgetManager()
@@ -70,13 +75,43 @@ def query_agent(req: QueryRequest):
 
     # 4. Call Amazon Bedrock Converse API (uses EKS Pod Identity automatically)
     client = boto3.client("bedrock-runtime", region_name=AWS_REGION)
-    response = client.converse(
-        modelId=MODEL_ID,
-        system=[{"text": SYSTEM_PROMPT}],
-        messages=[{"role": "user", "content": [{"text": req.prompt + tool_context}]}],
-        inferenceConfig={"maxTokens": MAX_OUTPUT_TOKENS, "temperature": 0.2},
-    )
+    try:
+        response = client.converse(
+            modelId=MODEL_ID,
+            system=[{"text": SYSTEM_PROMPT}],
+            messages=[{"role": "user", "content": [{"text": req.prompt + tool_context}]}],
+            inferenceConfig={"maxTokens": MAX_OUTPUT_TOKENS, "temperature": 0.2},
+        )
+    except ClientError as exc:
+        err = exc.response.get("Error", {})
+        code = err.get("Code", "UnknownError")
+        request_id = exc.response.get("ResponseMetadata", {}).get("RequestId", "unknown")
+        logger.warning("Bedrock ClientError code=%s request_id=%s", code, request_id)
 
+        if code == "ThrottlingException":
+            raise HTTPException(
+                status_code=429,
+                detail="Bedrock rate or daily token quota limit reached. Please retry later.",
+            )
+        if code == "AccessDeniedException":
+            raise HTTPException(
+                status_code=403,
+                detail="Bedrock access denied for the configured model or IAM role.",
+            )
+        if code == "ValidationException":
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid request parameters sent to Bedrock.",
+            )
+        raise HTTPException(status_code=502, detail=f"Bedrock upstream error: {code}")
+    except BotoCoreError as exc:
+        logger.warning("Bedrock transport error type=%s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to reach Amazon Bedrock. Please retry later.",
+        )
+
+    # 5. Extract response text and record token usage
     usage = response.get("usage", {})
     status = budget.record_usage(
         input_tokens=usage.get("inputTokens", 0),
