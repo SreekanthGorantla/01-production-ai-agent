@@ -6,7 +6,6 @@
 ![Security](https://img.shields.io/badge/Security-Trivy%20%7C%20Bandit%20%7C%20eBPF%20NetworkPolicy-2E8B57?style=flat-square)
 ![Python](https://img.shields.io/badge/App-FastAPI%20%7C%20Python%203.12-3776AB?style=flat-square&logo=python)
 
-
 ---
 
 ## 1. Introduction
