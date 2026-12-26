@@ -26,17 +26,42 @@ resource "aws_iam_role_policy" "ai_agent_policy" {
         Sid      = "BedrockNovaMicroOnly"
         Effect   = "Allow"
         Action   = ["bedrock:InvokeModel"]
-        Resource = "arn:aws:bedrock:${var.aws_region}::foundation-model/amazon.nova-micro-v1:0"
+        Resource = "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-micro-v1:0"
       },
       {
-        Sid      = "CloudWatchAuditAndTokenAlerts"
+        Sid    = "CloudWatchAppLogsScoped"
+        Effect = "Allow"
+        Action = [
+          "logs:CreateLogStream",
+          "logs:PutLogEvents",
+        ]
+        Resource = "${aws_cloudwatch_log_group.ai_agent_app.arn}:*"
+      },
+      {
+        Sid      = "CloudWatchTokenMetricsScoped"
         Effect   = "Allow"
-        Action   = ["cloudwatch:PutMetricData", "logs:CreateLogStream", "logs:PutLogEvents"]
+        Action   = ["cloudwatch:PutMetricData"]
         Resource = "*"
-      }
+        Condition = {
+          StringEquals = {
+            "cloudwatch:namespace" = "ProductionAIAgent"
+          }
+        }
+      },
+      {
+        Sid    = "DynamoDBTokenBudgetScoped"
+        Effect = "Allow"
+        Action = [
+          "dynamodb:GetItem",
+          "dynamodb:PutItem",
+          "dynamodb:UpdateItem",
+        ]
+        Resource = aws_dynamodb_table.token_budget.arn
+      },
     ]
   })
 }
+
 
 resource "aws_eks_pod_identity_association" "ai_agent" {
   cluster_name    = module.eks.cluster_name

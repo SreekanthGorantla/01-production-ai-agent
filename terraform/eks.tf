@@ -5,10 +5,33 @@ module "eks" {
   name               = var.cluster_name
   kubernetes_version = "1.33"
 
-  endpoint_public_access  = true
-  endpoint_private_access = true
+  endpoint_public_access       = true
+  endpoint_private_access      = true
+  endpoint_public_access_cidrs = var.eks_public_access_cidrs
+
+  enabled_log_types = [
+    "api",
+    "audit",
+    "authenticator",
+    "controllerManager",
+    "scheduler",
+  ]
 
   enable_cluster_creator_admin_permissions = true
+
+  access_entries = {
+    for idx, arn in var.operator_principal_arns : "operator_${idx}" => {
+      principal_arn = arn
+      policy_associations = {
+        admin = {
+          policy_arn = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+          access_scope = {
+            type = "cluster"
+          }
+        }
+      }
+    }
+  }
 
   addons = {
     coredns                = {}

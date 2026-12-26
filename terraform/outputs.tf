@@ -21,3 +21,8 @@ output "ecr_repository_url" {
 output "sns_topic_arn" {
   value = aws_sns_topic.agent_alerts.arn
 }
+
+output "token_budget_table_name" {
+  description = "DynamoDB table for shared token budget tracking."
+  value       = aws_dynamodb_table.token_budget.name
+}
