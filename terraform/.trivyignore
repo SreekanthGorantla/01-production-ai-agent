@@ -4,3 +4,6 @@ AWS-0041
 
 # EKS worker nodes require HTTPS egress via NAT Gateway to ECR/Bedrock; pod egress is enforced via VPC CNI NetworkPolicies
 AWS-0104
+
+# Using AWS-managed KMS key (alias/aws/sns) for non-sensitive budget/ops email alerts to avoid extra CMK cost
+AWS-0136

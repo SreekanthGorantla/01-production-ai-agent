@@ -1,16 +1,12 @@
 resource "aws_sns_topic" "agent_alerts" {
-  name = "${var.cluster_name}-alerts"
+  name              = "${var.cluster_name}-alerts"
+  kms_master_key_id = "alias/aws/sns"
 }
 
 resource "aws_sns_topic_subscription" "email_alert" {
   topic_arn = aws_sns_topic.agent_alerts.arn
   protocol  = "email"
   endpoint  = var.alert_email
-}
-
-resource "aws_sns_topic" "agent_alerts" {
-  name              = "${var.cluster_name}-alerts"
-  kms_master_key_id = "alias/aws/sns"
 }
 
 resource "aws_cloudwatch_metric_alarm" "token_budget_80_pct" {
