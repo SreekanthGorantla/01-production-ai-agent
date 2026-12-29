@@ -55,8 +55,11 @@ pipeline {
             when { expression { params.PIPELINE_ACTION in ['plan', 'apply-and-deploy'] } }
             steps {
                 sh '''
-                   docker run --rm -v "${WORKSPACE}:/work" aquasec/trivy:latest config \
-                     --severity HIGH,CRITICAL --exit-code 1 /work/terraform
+                    docker run --rm -v "${WORKSPACE}:/work" aquasec/trivy:latest config \
+                    --severity HIGH,CRITICAL \
+                    --skip-dirs /work/terraform/.terraform \
+                    --ignorefile /work/terraform/.trivyignore \
+                    --exit-code 1 /work/terraform
                 '''
                 dir('terraform') {
                 sh '''

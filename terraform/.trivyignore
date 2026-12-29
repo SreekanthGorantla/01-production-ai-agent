@@ -1,0 +1,6 @@
+# EKS public API is required for Jenkins CI/CD; restricted at runtime to dynamic /32 Jenkins IP
+AWS-0040
+AWS-0041
+
+# EKS worker nodes require HTTPS egress via NAT Gateway to ECR/Bedrock; pod egress is enforced via VPC CNI NetworkPolicies
+AWS-0104

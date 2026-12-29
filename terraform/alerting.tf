@@ -8,6 +8,11 @@ resource "aws_sns_topic_subscription" "email_alert" {
   endpoint  = var.alert_email
 }
 
+resource "aws_sns_topic" "agent_alerts" {
+  name              = "${var.cluster_name}-alerts"
+  kms_master_key_id = "alias/aws/sns"
+}
+
 resource "aws_cloudwatch_metric_alarm" "token_budget_80_pct" {
   alarm_name          = "${var.cluster_name}-token-budget-80-percent"
   comparison_operator = "GreaterThanOrEqualToThreshold"
