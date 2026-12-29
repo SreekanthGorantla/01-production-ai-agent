@@ -205,14 +205,27 @@ print('PASS: Live Bedrock query succeeded via EKS Pod Identity')
         }
 
         stage('8. Terraform Destroy') {
-            when { expression { params.PIPELINE_ACTION == 'destroy' } }
+            when {
+                expression { params.PIPELINE_ACTION == 'destroy' }
+            }
             steps {
-                dir('terraform') {
-                    sh '''
-                        kubectl delete -f k8s/ --ignore-not-found=true || true
-                        terraform -chdir=terraform apply -input=false destroy.tfplan
-                    '''
+                sh '''
+                    aws eks update-kubeconfig --region ${AWS_REGION} --name ai-agent-eks || true
+                    kubectl delete -f k8s/ --ignore-not-found=true || true
+                    terraform -chdir=terraform init -input=false
+                    terraform -chdir=terraform plan -destroy -input=false -out=destroy.tfplan
+                '''
+            script {
+                def accountId = sh(script: "aws sts get-caller-identity --query Account --output text", returnStdout: true).trim()
+                def confirmation = input(
+                    message: "Type 'DESTROY ${accountId}' to permanently delete all AWS resources:",
+                    parameters: [string(name: 'CONFIRM', defaultValue: '', description: "Must match DESTROY ${accountId}")]
+                )
+                if (confirmation.trim() != "DESTROY ${accountId}") {
+                    error("Destroy aborted: confirmation did not match DESTROY ${accountId}")
                 }
+            }
+            sh 'terraform -chdir=terraform apply -input=false destroy.tfplan'
             }
         }
     }
