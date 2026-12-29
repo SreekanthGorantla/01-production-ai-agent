@@ -2,14 +2,20 @@ import json
 import logging
 import os
 import re
-import threading
+from decimal import Decimal
 from typing import Any, Callable, Dict
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger("ai_agent.security")
 logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+
+def audit_log(event: str, details: Dict[str, Any]) -> None:
+    logger.info(json.dumps({"event": event, "details": details}))
+
 
 # --- 1. Prompt Injection & Malpractice Guardrails ---
 BLOCKED_PATTERNS = [
@@ -27,7 +33,9 @@ def check_input_guardrails(prompt: str) -> None:
     for pattern in BLOCKED_PATTERNS:
         if re.search(pattern, prompt, re.IGNORECASE):
             audit_log("GUARDRAIL_BLOCKED", {"reason": pattern})
-            raise ValueError("Request blocked by security policy (malpractice or restricted target detected).")
+            raise ValueError(
+                "Request blocked by security policy (malpractice or restricted target detected)."
+            )
 
 
 # --- 2. Strict Tool Allowlist & Schema Validation ---
@@ -62,66 +70,87 @@ def execute_allowed_tool(tool_name: str, raw_args: Dict[str, Any]) -> Dict[str, 
 
 # --- 3. Token Budget Enforcer & 80% Alerting ---
 class TokenBudgetManager:
-    def __init__(self) -> None:
-        self.limit = int(os.getenv("TOKEN_BUDGET_LIMIT", "100000"))
-        self.alert_threshold = float(os.getenv("TOKEN_ALERT_THRESHOLD", "0.80"))
-        self.used_tokens = 0
+    def __init__(
+        self,
+        limit: int = 100000,
+        alert_threshold: float = 0.80,
+        table_name: str | None = None,
+        budget_key: str = "global",
+    ):
+        self.limit = limit
+        self.alert_threshold = alert_threshold
+        self.budget_key = budget_key
+        self._memory_used_tokens = 0
         self.alert_triggered = False
-        self._lock = threading.Lock()
-        self._cw = None
 
-    def _publish_cloudwatch_metric(self, utilization_pct: float) -> None:
-        if os.getenv("DISABLE_CLOUDWATCH", "false").lower() == "true":
-            return
+        # Use DynamoDB when TOKEN_BUDGET_TABLE is set (EKS); fall back to in-memory for local pytest
+        resolved_table = (
+            table_name
+            if table_name is not None
+            else os.getenv("TOKEN_BUDGET_TABLE", "").strip()
+        )
+        self._table = None
+        if resolved_table:
+            region = os.getenv("AWS_REGION", "us-east-1")
+            self._table = boto3.resource("dynamodb", region_name=region).Table(resolved_table)
+
+    @property
+    def used_tokens(self) -> int:
+        if self._table is None:
+            return self._memory_used_tokens
         try:
-            if self._cw is None:
-                self._cw = boto3.client("cloudwatch", region_name=os.getenv("AWS_REGION", "us-east-1"))
-            self._cw.put_metric_data(
-                Namespace="ProductionAIAgent",
-                MetricData=[
-                    {
-                        "MetricName": "TokenBudgetUtilizationPercent",
-                        "Value": utilization_pct,
-                        "Unit": "Percent",
-                    }
-                ],
+            resp = self._table.get_item(
+                Key={"budget_key": self.budget_key},
+                ConsistentRead=True,
             )
-        except Exception as exc:
-            logger.warning(json.dumps({"event": "CLOUDWATCH_METRIC_FAILED", "error": str(exc)}))
+            item = resp.get("Item")
+            if not item:
+                return 0
+            val = item.get("used_tokens", 0)
+            return int(val) if isinstance(val, Decimal) else int(val)
+        except (ClientError, BotoCoreError) as exc:
+            logger.warning("DynamoDB get_item failed; falling back to in-memory counter: %s", exc)
+            return self._memory_used_tokens
 
-    def check_before_call(self) -> None:
-        with self._lock:
-            if self.used_tokens >= self.limit:
-                audit_log("TOKEN_BUDGET_EXCEEDED", {"used": self.used_tokens, "limit": self.limit})
-                raise RuntimeError("Token budget exhausted (100% limit reached). Requests halted.")
+    def _build_status(self, used: int) -> dict:
+        utilization = round((used / self.limit) * 100, 2) if self.limit > 0 else 100.0
+        if utilization >= self.alert_threshold * 100 and not self.alert_triggered:
+            self.alert_triggered = True
+            audit_log(
+                "TOKEN_BUDGET_ALERT",
+                {"used_tokens": used, "limit": self.limit, "utilization_percent": utilization},
+            )
+        return {
+            "used_tokens": used,
+            "limit": self.limit,
+            "utilization_percent": utilization,
+            "alert_triggered": self.alert_triggered,
+        }
 
-    def record_usage(self, input_tokens: int, output_tokens: int) -> Dict[str, Any]:
-        with self._lock:
-            self.used_tokens += input_tokens + output_tokens
-            utilization = self.used_tokens / self.limit
-            utilization_pct = round(utilization * 100, 2)
+    def get_status(self) -> dict:
+        return self._build_status(self.used_tokens)
 
-            if utilization >= self.alert_threshold and not self.alert_triggered:
-                self.alert_triggered = True
-                audit_log(
-                    "TOKEN_BUDGET_ALERT_80_PERCENT",
-                    {
-                        "severity": "WARNING",
-                        "used_tokens": self.used_tokens,
-                        "limit": self.limit,
-                        "utilization_percent": utilization_pct,
-                        "message": "AI Agent has reached 80% of its configured token budget.",
-                    },
-                )
-                self._publish_cloudwatch_metric(utilization_pct)
+    def check_budget(self) -> bool:
+        return self.used_tokens < self.limit
 
-            return {
-                "used_tokens": self.used_tokens,
-                "limit": self.limit,
-                "utilization_percent": utilization_pct,
-                "alert_triggered": self.alert_triggered,
-            }
+    def record_usage(self, input_tokens: int = 0, output_tokens: int = 0) -> dict:
+        increment = int(input_tokens) + int(output_tokens)
+        self._memory_used_tokens += increment
 
+        if self._table is None:
+            return self._build_status(self._memory_used_tokens)
 
-def audit_log(event: str, details: Dict[str, Any]) -> None:
-    logger.info(json.dumps({"event": event, **details}))
+        try:
+            # Atomic ADD prevents race conditions across multiple EKS replicas
+            resp = self._table.update_item(
+                Key={"budget_key": self.budget_key},
+                UpdateExpression="ADD used_tokens :inc",
+                ExpressionAttributeValues={":inc": Decimal(increment)},
+                ReturnValues="ALL_NEW",
+            )
+            updated_total = int(resp["Attributes"]["used_tokens"])
+            self._memory_used_tokens = updated_total
+            return self._build_status(updated_total)
+        except (ClientError, BotoCoreError) as exc:
+            logger.warning("DynamoDB update_item failed; using in-memory counter: %s", exc)
+            return self._build_status(self._memory_used_tokens)

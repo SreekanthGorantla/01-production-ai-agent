@@ -48,6 +48,8 @@ spec:
               value: "0.80"
             - name: MAX_OUTPUT_TOKENS
               value: "512"
+            - name: TOKEN_BUDGET_TABLE
+              value: "ai-agent-eks-token-budget"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
