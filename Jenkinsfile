@@ -205,8 +205,10 @@ print('PASS: Live Bedrock query succeeded via EKS Pod Identity')
             when { expression { params.PIPELINE_ACTION == 'destroy' } }
             steps {
                 dir('terraform') {
-                    kubectl delete -f k8s/ --ignore-not-found=true || true
-                    sh 'terraform destroy -auto-approve -input=false'
+                    sh '''
+                        kubectl delete -f k8s/ --ignore-not-found=true || true
+                        terraform -chdir=terraform apply -input=false destroy.tfplan
+                    '''
                 }
             }
         }
