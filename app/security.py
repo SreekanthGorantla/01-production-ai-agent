@@ -72,13 +72,19 @@ def execute_allowed_tool(tool_name: str, raw_args: Dict[str, Any]) -> Dict[str, 
 class TokenBudgetManager:
     def __init__(
         self,
-        limit: int = 100000,
-        alert_threshold: float = 0.80,
+        limit: int | None = None,
+        alert_threshold: float | None = None,
         table_name: str | None = None,
         budget_key: str = "global",
     ):
-        self.limit = limit
-        self.alert_threshold = alert_threshold
+        self.limit = (
+            limit if limit is not None else int(os.getenv("TOKEN_BUDGET_LIMIT", "100000"))
+        )
+        self.alert_threshold = (
+            alert_threshold
+            if alert_threshold is not None
+            else float(os.getenv("TOKEN_ALERT_THRESHOLD", "0.80"))
+        )
         self.budget_key = budget_key
         self._memory_used_tokens = 0
         self.alert_triggered = False
@@ -112,45 +118,6 @@ class TokenBudgetManager:
             logger.warning("DynamoDB get_item failed; falling back to in-memory counter: %s", exc)
             return self._memory_used_tokens
 
-    def _build_status(self, used: int) -> dict:
-        utilization = round((used / self.limit) * 100, 2) if self.limit > 0 else 100.0
-        if utilization >= self.alert_threshold * 100 and not self.alert_triggered:
-            self.alert_triggered = True
-            audit_log(
-                "TOKEN_BUDGET_ALERT",
-                {"used_tokens": used, "limit": self.limit, "utilization_percent": utilization},
-            )
-        return {
-            "used_tokens": used,
-            "limit": self.limit,
-            "utilization_percent": utilization,
-            "alert_triggered": self.alert_triggered,
-        }
-
-    def get_status(self) -> dict:
-        return self._build_status(self.used_tokens)
-
-    def check_budget(self) -> bool:
-        return self.used_tokens < self.limit
-
-    def record_usage(self, input_tokens: int = 0, output_tokens: int = 0) -> dict:
-        increment = int(input_tokens) + int(output_tokens)
-        self._memory_used_tokens += increment
-
-        if self._table is None:
-            return self._build_status(self._memory_used_tokens)
-
-        try:
-            # Atomic ADD prevents race conditions across multiple EKS replicas
-            resp = self._table.update_item(
-                Key={"budget_key": self.budget_key},
-                UpdateExpression="ADD used_tokens :inc",
-                ExpressionAttributeValues={":inc": Decimal(increment)},
-                ReturnValues="ALL_NEW",
-            )
-            updated_total = int(resp["Attributes"]["used_tokens"])
-            self._memory_used_tokens = updated_total
-            return self._build_status(updated_total)
-        except (ClientError, BotoCoreError) as exc:
-            logger.warning("DynamoDB update_item failed; using in-memory counter: %s", exc)
-            return self._build_status(self._memory_used_tokens)
+    @used_tokens.setter
+    def used_tokens(self, value: int) -> None:
+        self._memory_used_tokens = int(value)
