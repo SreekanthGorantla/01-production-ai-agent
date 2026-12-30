@@ -48,6 +48,13 @@ This project solves those challenges with defense-in-depth controls across appli
 3. **Runtime & Identity (Amazon EKS 1.33):** Runs `ai-agent` replicas across AZs on AL2023 `t3.medium` managed nodes (IMDSv2 required, hop limit `1`, all 5 control plane log types enabled). The `eks-pod-identity-agent` add-on exchanges the pod's `ai-agent-sa` ServiceAccount for temporary credentials scoped to Amazon Bedrock, DynamoDB, and CloudWatch.
 4. **Defense-in-Depth Enforcement:** Requests pass through FastAPI input guardrails, `check_before_call()` hard token budget checks, and allowlisted tool checks before calling the Amazon Bedrock Converse API. AWS VPC CNI enforces `default-deny-all` and `ai-agent-strict-policy` NetworkPolicies at the pod level.
 
+<p align="center">
+  <img src="docs/architecture.svg" alt="Animated architecture and request flow: Git push through Jenkins security gates, approval, Terraform and ECR, then the EKS agent pod calling Bedrock, DynamoDB, CloudWatch and SNS" width="100%">
+</p>
+
+<details>
+<summary>Static diagram (Mermaid)</summary>
+
 ```mermaid
 flowchart TD
     Dev[Developer / Git Push] --> Jenkins[Jenkins EC2 Controller<br/>IAM Role: Jenkins-DevOps-Role]
@@ -84,6 +91,8 @@ flowchart TD
     Pod -->|Audit Logs & Metrics| CW[Amazon CloudWatch<br/>80% Token Alarm + $15 Budget]
     CW --> SNS[Amazon SNS KMS-Encrypted Alert]
 ```
+
+</details>
 
 ---
 
